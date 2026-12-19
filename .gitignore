@@ -1,0 +1,5 @@
+.stfolder
+syncthing-folder*
+.stignore
+.stversions
+.st*
