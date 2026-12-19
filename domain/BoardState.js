@@ -1,8 +1,9 @@
 /*
-   BoardState: Board-specific progress rules. Owns the shape
-     progress[entryId] = { zone, order, removed }
-   and registers it as a view kind so generic code (Progress) never needs to
-   know it. An entry is in progress when it sits in a column or was removed.
+   BoardState: entering any review column or removing a card starts progress.
+   A card returned to the source area stays started until reset: it may be
+   waiting for a retry or for review in the other direction. Rearranging or
+   flipping an untouched card in the source area does not start progress.
+   Older records with a column or removal already imply that work started.
   
    Zones are the three review columns (failed / learn / good). Entries that are
    in no zone stay in the source area. `order` is the position inside a zone; it
@@ -48,7 +49,7 @@ const BoardState = {
   },
 
   isEntryInProgress(item) {
-    return !!(item && (item.removed || this.zones.includes(item.zone)));
+    return !!(item && (item.started === true || item.removed || this.zones.includes(item.zone)));
   },
 
   // The selection split into the source area and the columns. Removed entries
@@ -91,6 +92,7 @@ const BoardState = {
     const changes = {};
 
     if(zone && this.zones.includes(zone)) {
+      moving.started = true;
       const ids = Object.keys(progress)
         .filter(id => progress[id].zone === zone && !progress[id].removed && Number(id) !== entryId)
         .sort((a, b) => (progress[a].order ?? 0) - (progress[b].order ?? 0) || a - b)
@@ -115,6 +117,8 @@ const BoardState = {
       // No event here: setEntries below saves again and announces the change.
       ViewState.setUi(sourceId, this.viewName, { sourceOrder: shown });
 
+      // Preserve progress before dropping a legacy card's column information.
+      if(this.isEntryInProgress(moving)) moving.started = true;
       delete moving.zone;
       delete moving.order;
       changes[entryId] = moving;
@@ -132,7 +136,7 @@ const BoardState = {
 
   // Removing wins over any place in a column.
   removeEntry(sourceId, entryId) {
-    ViewState.setEntry(sourceId, this.viewName, entryId, { removed: true });
+    ViewState.setEntry(sourceId, this.viewName, entryId, { started: true, removed: true });
   },
 
   // The entry left the list for good: no ui reference to its id may stay.

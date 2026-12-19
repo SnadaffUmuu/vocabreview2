@@ -56,7 +56,7 @@ global.Storage = {
     collections: 'vocabreview2.collections',
   },
   PREFIX: 'vocabreview2.',
-  sourceKey(id) { return 'vocabreview2.src.' + id; },
+  sourceKey(id) { return `vocabreview2.src.${id}`; },
   load(k, d) { return memStore[k] !== undefined ? JSON.parse(memStore[k]) : d; },
   failSaves: false,
   save(k, v) {
@@ -65,10 +65,9 @@ global.Storage = {
     return true;
   },
   remove(k) { delete memStore[k]; },
-  loadSource(id) { return memStore['vocabreview2.src.' + id] !== undefined
-    ? JSON.parse(memStore['vocabreview2.src.' + id]) : null; },
-  saveSource(id, s) { memStore['vocabreview2.src.' + id] = JSON.stringify(s); },
-  removeSource(id) { delete memStore['vocabreview2.src.' + id]; },
+  loadSource(id) { return this.load(this.sourceKey(id), null); },
+  saveSource(id, s) { memStore[this.sourceKey(id)] = JSON.stringify(s); },
+  removeSource(id) { delete memStore[this.sourceKey(id)]; },
 };
 
 function loadRel(file) {
@@ -94,12 +93,12 @@ loadRel('domain/Progress.js');
 const vocabDir = path.join(__dirname, '..', 'vocab');
 const ids = ['goshogun2', 'osarai-house', 'SR_secret'];
 ids.forEach(id => {
-  Library.setSource(id, fs.readFileSync(path.join(vocabDir, id + '.txt'), 'utf8'), 'http');
+  Library.setSource(id, fs.readFileSync(path.join(vocabDir, `${id}.txt`), 'utf8'), 'http');
 });
 
 function assert(cond, msg) {
-  if(!cond) { console.error('FAIL: ' + msg); process.exitCode = 1; }
-  else console.log('ok  : ' + msg);
+  if(!cond) { console.error(`FAIL: ${msg}`); process.exitCode = 1; }
+  else console.log(`ok  : ${msg}`);
 }
 
 assert(Library.listIds().length === 3, 'three sources loaded');
@@ -191,10 +190,10 @@ assert(Library.getSource('osarai-house').loadedAt > 0, 'loadedAt is kept in memo
   const otherRawBefore = Library.getSource(otherId).raw;
   const otherViewsBefore = JSON.stringify(App.views[otherId]);
 
-  Library.updateSource(id, before.replace(firstLine, firstLine + 'X'), 'http');
+  Library.updateSource(id, before.replace(firstLine, `${firstLine}X`), 'http');
 
   const updated = Library.getSource(id);
-  assert(updated.parsed.allEntries[0].lines[0].text === firstLine + 'X',
+  assert(updated.parsed.allEntries[0].lines[0].text === `${firstLine}X`,
     'update parses the new text');
   assert(updated.parsed.allEntries.length === entriesBefore,
     'update keeps the number of entries for a typo fix');
@@ -223,10 +222,9 @@ assert(!Object.keys(memStore).some(k => k.indexOf('knownSources') >= 0),
 // Large sources default to the first leaf section only when no sections are
 // selected. Explicit multi-section selections are not limited by entry count.
 function sourceWithEntries(firstCount, secondCount, nested = true) {
-  const first = Array.from({ length: firstCount }, (_, i) => 'word' + i + '\nmeaning').join('\n\n');
-  const second = Array.from({ length: secondCount }, (_, i) => 'other' + i + '\nmeaning').join('\n\n');
-  return 'Title\n====\n\n' + (nested ? '~~~~\nTop\n~~~~\n\n' : '')
-    + '[1]\n\n' + first + '\n\n[2]\n\n' + second;
+  const first = Array.from({ length: firstCount }, (_, i) => `word${i}\nmeaning`).join('\n\n');
+  const second = Array.from({ length: secondCount }, (_, i) => `other${i}\nmeaning`).join('\n\n');
+  return `Title\n====\n\n${nested ? '~~~~\nTop\n~~~~\n\n' : ''}[1]\n\n${first}\n\n[2]\n\n${second}`;
 }
 
 const largeId = 'large-check';
@@ -333,10 +331,10 @@ loadRel('domain/Prompt.js');
   Prompt.cancel();
   assert(!Prompt.isOpen && log[2] === 'closed', 'notify closes through either path');
 
-  assert(JSON.stringify(Prompt.state) === '{"open":false,"text":"","notify":false,"choice":null,"input":null,"canConfirm":true,"serial":' + Prompt.serial + '}',
+  assert(JSON.stringify(Prompt.state) === `{"open":false,"text":"","notify":false,"choice":null,"input":null,"canConfirm":true,"serial":${Prompt.serial}}`,
     'state of a closed prompt');
   Prompt.notify('msg');
-  assert(JSON.stringify(Prompt.state) === '{"open":true,"text":"msg","notify":true,"choice":null,"input":null,"canConfirm":true,"serial":' + Prompt.serial + '}',
+  assert(JSON.stringify(Prompt.state) === `{"open":true,"text":"msg","notify":true,"choice":null,"input":null,"canConfirm":true,"serial":${Prompt.serial}}`,
     'state of an open prompt carries no callbacks');
   Prompt.cancel();
 
@@ -839,7 +837,7 @@ loadRel('domain/EntrySearch.js');
   assert(Collections.addMany('l9', []).added === 0 && !Collections.lists.l9, 'an empty batch creates no list');
 
   const sameWord = Object.assign({}, entries[0], { lines: entries[0].lines.map((l, i) => i === 1
-    ? Object.assign({}, l, { text: l.text + ' (another translation)' }) : l) });
+    ? Object.assign({}, l, { text: `${l.text} (another translation)` }) : l) });
   assert(Collections.addMany('global', [sameWord]).added === 1,
     'the same word with another translation is another card');
 
@@ -1034,6 +1032,66 @@ loadRel('domain/EntrySearch.js');
   BoardState.move(source, all[3], null, all[0]);
   ViewState.resetEntries(source, 'board', all, BoardState.defaultUi());
   assert(idsOf(layoutOf().source) === all.join(), 'reset forgets the arrangement of the source area');
+}
+
+// ---- BoardState: session lifetime independent of layout -------------------
+{
+  const source = 'osarai-house';
+  const entries = App.selectedEntries(source);
+  const [card] = entries;
+  const allIds = entries.map(entry => entry.id);
+  const reset = ids => ViewState.resetEntries(source, 'board', ids, BoardState.defaultUi());
+  const boardSession = () => Progress.activeSessions().some(session =>
+    session.sourceId === source && session.views.some(view => view.name === 'board'));
+
+  BoardState.setSideIndex(source, card.id, 1);
+  assert(!boardSession(), 'flipping an untouched card does not start a board session');
+
+  BoardState.zones.forEach(zone => {
+    BoardState.move(source, card.id, zone);
+    assert(boardSession(), `first move into ${zone} starts a board session`);
+    BoardState.move(source, card.id, null);
+    BoardState.move(source, card.id, null);
+    const layout = BoardState.layout(source);
+    const saved = Storage.load(Storage.KEY.views, {})[source].board.progress[card.id];
+    assert(boardSession() && Object.values(layout.zones).every(cards => !cards.length)
+      && layout.source.some(entry => entry.id === card.id)
+      && saved?.started === true && !('zone' in saved) && !('order' in saved),
+    `return from ${zone} and rearranging in source keep the session without a column`);
+    reset(allIds);
+    assert(!boardSession(), 'reset closes the board session when no started card remains');
+  });
+
+  BoardState.removeEntry(source, card.id);
+  assert(boardSession(), 'removing an untouched card in source starts a board session');
+  reset(allIds);
+
+  const otherSection = entries.find(entry => entry.section !== card.section);
+  const legacy = { zone: 'good', order: 1 };
+  ViewState.setEntries(source, 'board', { [card.id]: legacy, [otherSection.id]: { removed: true } });
+  assert(boardSession() && ViewState.entry(source, 'board', card.id) === legacy
+    && BoardState.layout(source).zones.good.some(entry => entry.id === card.id),
+  'legacy column records work without migration');
+  reset([otherSection.id]);
+  BoardState.setSideIndex(source, card.id, 1);
+  BoardState.move(source, card.id, null);
+  assert(boardSession() && BoardState.uiOf(source).sideIndexes[card.id] === 1
+    && Progress.marksBySection(source)[card.section]?.includes('B'),
+  'returning a legacy card keeps its session, side and section mark');
+
+  App.setSelection(source, [otherSection.section]);
+  const selectedIds = App.selectedEntries(source).map(entry => entry.id);
+  assert(!selectedIds.includes(card.id)
+    && ViewState.countInProgressOutside(source, 'board', selectedIds) === 1,
+  'a returned card still counts outside the current selection');
+  reset(selectedIds);
+  assert(boardSession(), 'resetting another section does not close the board session');
+  App.setSelection(source, []);
+  reset(allIds);
+
+  ViewState.setEntry(source, 'board', card.id, { removed: true });
+  assert(boardSession(), 'legacy removal records keep a board session without migration');
+  reset(allIds);
 }
 
 // ---- PanelState: free areas, removal, defaults ----------------------------
@@ -1268,7 +1326,7 @@ assert(ranAfterBegin === null, 'beginAndRun defers the callback past multiple ti
     return;
   }
   if(remaining.tries <= 0) {
-    console.error('FAIL: busy events did not settle: ' + JSON.stringify(busyEvents));
+    console.error(`FAIL: busy events did not settle: ${JSON.stringify(busyEvents)}`);
     process.exitCode = 1;
     console.log('\nDOMAIN SMOKE TEST DONE');
     return;
